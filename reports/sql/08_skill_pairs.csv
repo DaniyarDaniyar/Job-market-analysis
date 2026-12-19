@@ -2,21 +2,21 @@ skill_a,skill_b,jobs
 Communication,Leadership,17402
 Sales,Communication,16876
 Communication,Customer service,14078
-Communication,Excel,11749
+Communication,Excel,10876
 Sales,Customer service,10261
 Sales,Leadership,8561
 Communication,Project management,7023
 Leadership,Customer service,6252
 Communication,Accounting,5187
-Leadership,Excel,5107
+Leadership,Excel,4724
 Leadership,Project management,4573
-Sales,Excel,4566
-Customer service,Excel,3829
-Excel,Accounting,3471
+Sales,Excel,4074
+Customer service,Excel,3468
+Excel,Accounting,3393
 Communication,Nursing,2898
 Communication,SQL,2653
 Leadership,Accounting,2635
-Project management,Excel,2583
+Project management,Excel,2431
 Communication,Statistics,2227
 Leadership,Nursing,2153
 Communication,Python,2138

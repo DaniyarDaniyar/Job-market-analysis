@@ -83,6 +83,13 @@
     "MONTHLY": 12,
     "YEARLY": 1
   },
+  "salary_bounds_usd": [
+    15080.0,
+    1000000.0
+  ],
+  "salary_annualized": 36044,
+  "salary_implausible_low": 447,
+  "salary_implausible_high": 38,
   "source_url": "https://www.kaggle.com/datasets/arshkon/linkedin-job-postings",
-  "elapsed_seconds": 329.3322030999989
+  "elapsed_seconds": 300.2917130999849
 }

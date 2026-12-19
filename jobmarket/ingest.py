@@ -12,6 +12,12 @@ from .skills import extract_skills, classify_role
 
 ROOT = Path(__file__).resolve().parents[1]
 FACTORS = {'HOURLY':2080, 'DAILY':260, 'WEEKLY':52, 'BIWEEKLY':26, 'MONTHLY':12, 'YEARLY':1}
+# Plausible full-time-equivalent annual range. The source mislabels pay periods in both
+# directions (e.g. 240000-275000 'HOURLY' -> $535.6M/yr; 22 'YEARLY' -> $22/yr). Lower bound is the
+# US federal minimum wage 7.25 x 2080 h; upper bound is above every genuine posting
+# inspected (physicians/partners peak near $750k) and below every unit error found.
+# Out-of-range values are kept in salary_annualized with a flag, never silently dropped.
+SALARY_BOUNDS = (7.25*2080, 1_000_000.0)
 
 def number(value):
     try:
@@ -36,6 +42,13 @@ def annual_salary(row: dict):
     else:
         value=low if low is not None else high
     return value*factor if value is not None else None
+
+def salary_flag(value):
+    """Classify an annualized salary; only 'ok' values enter salary statistics."""
+    if value is None:
+        return None
+    low, high = SALARY_BOUNDS
+    return 'implausible_low' if value < low else 'implausible_high' if value > high else 'ok'
 
 def posted_date(row):
     value=number(row.get('original_listed_time')) or number(row.get('listed_time'))
@@ -79,11 +92,14 @@ def build_database(csv_path, output_dir, chunksize=10000):
            'missing':{},'input_dtypes':{},'chunk_memory_before_bytes':0,'chunk_memory_after_bytes':0,
            'source_bytes':csv_path.stat().st_size,'source_sha256':sha256_file(csv_path),
            'chunksize':chunksize,'salary_assumptions':FACTORS,
+           'salary_bounds_usd':list(SALARY_BOUNDS),'salary_annualized':0,
+           'salary_implausible_low':0,'salary_implausible_high':0,
            'source_url':'https://www.kaggle.com/datasets/arshkon/linkedin-job-postings'}
     seen=set(); start=time.perf_counter(); writer=None
     schema=pa.schema([('job_id',pa.int64()),('title',pa.string()),('company',pa.string()),
         ('location',pa.string()),('role',pa.string()),('posted_date',pa.string()),
-        ('salary_usd',pa.float64()),('experience',pa.string()),('work_type',pa.string()),
+        ('salary_usd',pa.float64()),('salary_annualized',pa.float64()),('salary_flag',pa.string()),
+        ('experience',pa.string()),('work_type',pa.string()),
         ('remote',pa.int64()),('views',pa.float64()),('applies',pa.float64()),
         ('description_length',pa.int64()),('skills',pa.string())])
     try:
@@ -100,7 +116,7 @@ def build_database(csv_path, output_dir, chunksize=10000):
                 if col in chunk:
                     chunk[col]=pd.to_numeric(chunk[col],errors='coerce',downcast='float')
             audit['chunk_memory_after_bytes']+=int(chunk.memory_usage(deep=True).sum())
-            rows=[]
+            rows=[]; job_rows=[]; skill_rows=[]
             for row in chunk.astype(object).where(pd.notna(chunk),None).to_dict('records'):
                 raw_id=number(row.get('job_id'))
                 if raw_id is None or raw_id<=0 or not raw_id.is_integer():
@@ -119,18 +135,26 @@ def build_database(csv_path, output_dir, chunksize=10000):
                 skills=extract_skills(description)
                 date=posted_date(row)
                 audit['invalid_dates']+=int(date is None)
-                salary=annual_salary(row)
+                annualized=annual_salary(row)
+                flag=salary_flag(annualized)
+                if flag:
+                    audit['salary_annualized']+=1
+                    if flag!='ok': audit['salary_'+flag]+=1
+                salary=annualized if flag=='ok' else None
                 exp=str(row.get('formatted_experience_level') or 'Unknown')
                 work=str(row.get('formatted_work_type') or 'Unknown')
                 remote=int(number(row.get('remote_allowed'))==1)
                 views,applies=number(row.get('views')),number(row.get('applies'))
-                conn.execute('INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                    (jid,title,dim('companies',company,key),dim('locations',location),dim('roles',role),
-                     date,salary,exp,work,remote,views,applies,len(description)))
-                conn.executemany('INSERT INTO job_skills VALUES (?,?)',[(jid,dim('skills',s)) for s in skills])
+                job_rows.append((jid,title,dim('companies',company,key),dim('locations',location),dim('roles',role),
+                     date,salary,annualized,flag,exp,work,remote,views,applies,len(description)))
+                skill_rows.extend((jid,dim('skills',s)) for s in skills)
                 rows.append(dict(job_id=jid,title=title,company=company,location=location,role=role,
-                    posted_date=date,salary_usd=salary,experience=exp,work_type=work,remote=remote,
+                    posted_date=date,salary_usd=salary,salary_annualized=annualized,salary_flag=flag,
+                    experience=exp,work_type=work,remote=remote,
                     views=views,applies=applies,description_length=len(description),skills='|'.join(skills)))
+            # Batched per chunk: same rows as per-row inserts, far fewer Python→SQLite calls.
+            conn.executemany('INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',job_rows)
+            conn.executemany('INSERT INTO job_skills VALUES (?,?)',skill_rows)
             if writer is None:
                 writer=pq.ParquetWriter(output_dir/'jobs.building.parquet',schema,compression='zstd')
             writer.write_table(pa.Table.from_pylist(rows,schema=schema))

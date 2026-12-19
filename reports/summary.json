@@ -1,19 +1,36 @@
 {
   "rows": 123849,
   "source_bytes": 516843769,
-  "salary_known": 36044,
-  "salary_coverage_pct": 29.103182100784018,
-  "median_salary_usd": 81510.0,
-  "iqr_low": -57500.0,
-  "iqr_high": 234500.0,
-  "iqr_outliers": 952,
+  "salary_known": 35559,
+  "salary_coverage_pct": 28.71157619359058,
+  "median_salary_usd": 82500.0,
+  "mean_salary_usd": 96712.4127471245,
+  "salary_bounds_usd": [
+    15080.0,
+    1000000.0
+  ],
+  "salary_implausible_low": 447,
+  "salary_implausible_high": 38,
+  "iqr_scale": "log10",
+  "iqr_low": 14154.352841022579,
+  "iqr_high": 461872.3992570431,
+  "iqr_outliers": 83,
+  "correlation_method": "spearman",
+  "postings_by_month": {
+    "2023-12": 3,
+    "2024-01": 7,
+    "2024-02": 9,
+    "2024-03": 1815,
+    "2024-04": 122015
+  },
+  "largest_month_share_pct": 98.51916446640668,
   "date_min": "2023-12-05",
   "date_max": "2024-04-20",
   "observed_run_days": 41,
   "observed_run_start": "2024-03-11",
   "observed_run_end": "2024-04-20",
   "sql_pandas_equal": true,
-  "skills_coverage_pct": 82.12258476047445,
+  "skills_coverage_pct": 81.94494909123206,
   "top_skills": [
     {
       "skill": "Communication",
@@ -37,8 +54,8 @@
     },
     {
       "skill": "Excel",
-      "jobs": 17740,
-      "pct_jobs": 14.32
+      "jobs": 16335,
+      "pct_jobs": 13.19
     },
     {
       "skill": "Project management",
@@ -71,21 +88,24 @@
     {
       "method": "naive",
       "mae": 10531.0,
-      "seconds": 3.0400013201870024e-05,
+      "relative_mae": 0.8696631864566744,
+      "seconds": 2.5099958293139935e-05,
       "python_peak_bytes": 480,
       "holdout_days": 7
     },
     {
       "method": "moving_average",
       "mae": 10592.57142857143,
-      "seconds": 0.0001500000071246177,
+      "relative_mae": 0.8747478322420812,
+      "seconds": 0.00012039998546242714,
       "python_peak_bytes": 1270,
       "holdout_days": 7
     },
     {
       "method": "linear_trend",
       "mae": 10938.513343799057,
-      "seconds": 0.0076253000006545335,
+      "relative_mae": 0.9033161494318811,
+      "seconds": 0.005975399981252849,
       "python_peak_bytes": 3996,
       "holdout_days": 7
     }

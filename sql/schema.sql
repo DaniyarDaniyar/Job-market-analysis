@@ -9,6 +9,8 @@ CREATE TABLE jobs(
  location_id INTEGER NOT NULL REFERENCES locations(location_id),
  role_id INTEGER NOT NULL REFERENCES roles(role_id),
  posted_date TEXT, salary_usd REAL CHECK(salary_usd>0),
+ salary_annualized REAL,
+ salary_flag TEXT CHECK(salary_flag IN ('ok','implausible_low','implausible_high')),
  experience TEXT, work_type TEXT, remote INTEGER NOT NULL CHECK(remote IN (0,1)),
  views REAL, applies REAL, description_length INTEGER NOT NULL
 );

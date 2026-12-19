@@ -28,6 +28,8 @@ erDiagram
         TEXT title
         TEXT posted_date
         REAL salary_usd
+        REAL salary_annualized
+        TEXT salary_flag
         TEXT experience
         TEXT work_type
         INTEGER remote
@@ -51,7 +53,9 @@ erDiagram
 `source_key` компании: исходный company_id, иначе точное имя; разные исходные
 ID могут иметь одинаковые имена. Неизвестные компании объединены в Unknown.
 Роль — результат классификации заголовка правилами, а не метка работодателя.
-Текст локации не геокодируется. Исходные описания остаются в CSV; база
+`salary_annualized` — пересчитанное годовое значение до проверки правдоподобия;
+`salary_flag` = ok / implausible_low / implausible_high; `salary_usd` заполнен
+только при ok (диапазон $15 080–$1 000 000). Текст локации не геокодируется. Исходные описания остаются в CSV; база
 содержит извлечённые навыки и длину текста. В Parquet хранится денормализованная
 аналитическая витрина для быстрых расчётов Pandas.
 

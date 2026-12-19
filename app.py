@@ -45,7 +45,7 @@ a.metric('Вакансии',f'{len(df):,}')
 b.metric('Медиана USD / год',f'${known.median():,.0f}' if len(known) else 'Нет данных')
 c.metric('Зарплата известна',f'{100*len(known)/len(df):.1f}%')
 d.metric('Локации',f'{df.location.nunique():,}')
-st.caption('Зарплаты: только USD с известным периодом. Почасовая оплата × 2 080; месячная × 12. remote = отметка источника, отсутствие отметки не означает офис.')
+st.caption('Зарплаты: только USD с известным периодом. Почасовая оплата × 2 080; месячная × 12. Годовые значения вне $15 080–$1 000 000 — ошибки единиц в источнике (например, годовая сумма с периодом HOURLY); они исключены из зарплатной статистики. remote = отметка источника, отсутствие отметки не означает офис.')
 tabs=st.tabs(['Обзор','Навыки','Зарплаты','Динамика','Данные'])
 with tabs[0]:
     l,r=st.columns(2)
@@ -65,7 +65,7 @@ with tabs[2]:
     if known.empty:
         st.info('В этом срезе нет сопоставимых зарплат в USD.')
     else:
-        st.plotly_chart(px.histogram(df.dropna(subset=['salary_usd']),x='salary_usd',nbins=60,color_discrete_sequence=['#168b87'],labels={'salary_usd':'Годовая зарплата, USD'},title='Распределение: выбросы сохранены'),use_container_width=True)
+        st.plotly_chart(px.histogram(df.dropna(subset=['salary_usd']),x='salary_usd',nbins=60,color_discrete_sequence=['#168b87'],labels={'salary_usd':'Годовая зарплата, USD'},title='Распределение: IQR-выбросы сохранены, ошибки единиц исключены'),use_container_width=True)
         st.plotly_chart(px.box(df.dropna(subset=['salary_usd']),x='role',y='salary_usd',log_y=True,points=False,labels={'role':'Роль','salary_usd':'USD / год'},title='Сравнение групп ролей'),use_container_width=True)
 with tabs[3]:
     run=observed_run(df.posted_date)

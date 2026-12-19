@@ -71,7 +71,11 @@ def forecast_backtest(series,holdout=7):
             return np.asarray(predictions)
         predictions,seconds,peak=measure(predict)
         results[method]=predictions
-        metrics.append(dict(method=method,mae=float(np.abs(results.actual-predictions).mean()),
+        mae=float(np.abs(results.actual-predictions).mean())
+        mean_actual=float(results.actual.mean())
+        # Scale-free context: MAE alone hides that the error can be as large as the series.
+        metrics.append(dict(method=method,mae=mae,
+                            relative_mae=mae/mean_actual if mean_actual else None,
                             seconds=seconds,python_peak_bytes=peak,holdout_days=holdout))
     return results,pd.DataFrame(metrics)
 
@@ -99,13 +103,20 @@ def generate_analysis(processed='data/processed',output='reports'):
     (output/'audit.json').write_text(json.dumps(audit,indent=2))
     missing=pd.DataFrame([{'column':k,'missing':v,'pct':100*v/audit['input_rows']} for k,v in audit['missing'].items()])
     missing.sort_values('pct',ascending=False).to_csv(output/'missingness.csv',index=False)
-    df.select_dtypes('number').describe().to_csv(output/'descriptive_statistics.csv')
+    # job_id is an identifier, not a measurement; its mean/std are meaningless.
+    df.select_dtypes('number').drop(columns='job_id').describe().to_csv(output/'descriptive_statistics.csv')
     salary=df.salary_usd.dropna()
-    q1,q3=salary.quantile([.25,.75]) if len(salary) else (np.nan,np.nan)
-    low,high=q1-1.5*(q3-q1),q3+1.5*(q3-q1)
+    # Salaries are right-skewed: a raw-scale IQR gives a negative lower fence and can never
+    # flag low values. Fences are computed on log10 and reported back in USD.
+    if len(salary):
+        q1,q3=np.log10(salary).quantile([.25,.75])
+        low,high=10**(q1-1.5*(q3-q1)),10**(q3+1.5*(q3-q1))
+    else:
+        low=high=np.nan
     outlier=(salary<low)|(salary>high)
     corrcols=['salary_usd','views','applies','description_length']
-    corr=df[corrcols].corr()
+    # Spearman: views/applies/salary are heavy-tailed; Pearson would be driven by a few extremes.
+    corr=df[corrcols].corr(method='spearman')
     corr.to_csv(output/'correlations.csv')
     df[corrcols].notna().astype(int).T.dot(df[corrcols].notna().astype(int)).to_csv(output/'correlation_pair_counts.csv')
     # Same definition and same rows, independently implemented in SQL and Pandas.
@@ -121,9 +132,18 @@ def generate_analysis(processed='data/processed',output='reports'):
     benchmark_storage(df,processed).to_csv(output/'storage_benchmark.csv',index=False)
     daily=observed_run(df.posted_date)
     daily.rename('jobs').to_csv(output/'daily_observed_run.csv')
+    months=pd.to_datetime(df.posted_date,errors='coerce').dt.strftime('%Y-%m').value_counts().sort_index()
+    flags=df.salary_flag.value_counts() if 'salary_flag' in df else pd.Series(dtype=int)
     summary={'rows':len(df),'source_bytes':audit['source_bytes'],'salary_known':len(salary),
         'salary_coverage_pct':100*len(salary)/len(df),'median_salary_usd':float(salary.median()) if len(salary) else None,
-        'iqr_low':float(low) if len(salary) else None,'iqr_high':float(high) if len(salary) else None,'iqr_outliers':int(outlier.sum()),
+        'mean_salary_usd':float(salary.mean()) if len(salary) else None,
+        'salary_bounds_usd':audit.get('salary_bounds_usd'),
+        'salary_implausible_low':int(flags.get('implausible_low',0)),
+        'salary_implausible_high':int(flags.get('implausible_high',0)),
+        'iqr_scale':'log10','iqr_low':float(low) if len(salary) else None,'iqr_high':float(high) if len(salary) else None,'iqr_outliers':int(outlier.sum()),
+        'correlation_method':'spearman',
+        'postings_by_month':{k:int(v) for k,v in months.items()},
+        'largest_month_share_pct':float(100*months.max()/months.sum()) if len(months) else None,
         'date_min':str(df.posted_date.dropna().min()),'date_max':str(df.posted_date.dropna().max()),
         'observed_run_days':len(daily),'observed_run_start':str(daily.index.min().date()) if len(daily) else None,
         'observed_run_end':str(daily.index.max().date()) if len(daily) else None,
@@ -146,19 +166,25 @@ def generate_analysis(processed='data/processed',output='reports'):
     plt.figure(); positive=salary[salary>0]; plt.hist(np.log10(positive),bins=45,color='#168b87')
     plt.xlabel('log10(Annualized USD salary)'); plt.ylabel('Postings'); plt.title('Salary distribution — all valid values retained'); save('02_salary.png')
     groups=[(name,g.salary_usd.dropna()) for name,g in df.groupby('role') if g.salary_usd.notna().sum()>=5]
+    groups.sort(key=lambda item:item[1].median())          # highest median at the top
     plt.figure()
     if groups:
-        plt.boxplot([g for _,g in groups],tick_labels=[n for n,_ in groups],orientation='horizontal',showfliers=False)
+        plt.boxplot([g for _,g in groups],tick_labels=[f'{n} (n={len(g):,})' for n,g in groups],orientation='horizontal',showfliers=False)
         plt.xscale('log')
+        ticks=[t for t in (20e3,30e3,50e3,75e3,100e3,150e3,200e3,300e3,500e3) if t<=max(g.max() for _,g in groups)]
+        plt.xticks(ticks,[f'${t/1000:.0f}k' for t in ticks]); plt.minorticks_off()
     plt.xlabel('Annualized USD salary (log scale)'); plt.title('Salary by role — outlier markers hidden, not removed'); save('03_roles.png')
-    plt.figure(); plt.imshow(corr,vmin=-1,vmax=1,cmap='BrBG'); plt.colorbar(label='Pearson r')
+    plt.figure(); plt.imshow(corr,vmin=-1,vmax=1,cmap='BrBG'); plt.colorbar(label='Spearman ρ')
     plt.xticks(range(len(corr)),corr.columns,rotation=25,ha='right'); plt.yticks(range(len(corr)),corr.columns)
     for i in range(len(corr)):
         for j in range(len(corr)): plt.text(j,i,f'{corr.iloc[i,j]:.2f}',ha='center',va='center')
-    plt.title('Pairwise correlations; see pair counts CSV'); save('04_correlations.png')
+    plt.title('Pairwise Spearman rank correlations; see pair counts CSV'); save('04_correlations.png')
     plt.figure(); plt.plot(daily.index,daily,label='Captured postings',color='#168b87')
     plt.plot(daily.index,daily.rolling(7,min_periods=7).mean(),label='Trailing 7-day mean',color='#d88635')
-    plt.legend(); plt.ylabel('Postings'); plt.xticks(rotation=25); plt.title('Longest consecutive observed-date run'); save('05_timeline.png')
+    # Counts span ~1 to ~34k per day; a linear axis flattens everything before the April batches.
+    if len(daily) and daily.min()>0: plt.yscale('log')
+    plt.legend(); plt.ylabel('Postings per day (log scale)'); plt.xticks(rotation=25)
+    plt.title('Longest consecutive observed-date run — shape reflects scrape batches, not demand'); save('05_timeline.png')
     if len(daily)>=14:
         decomposition=seasonal_decompose(daily,model='additive',period=7,extrapolate_trend=0)
         pd.DataFrame({'observed':daily,'trend':decomposition.trend,'seasonal':decomposition.seasonal,'residual':decomposition.resid}).to_csv(output/'decomposition.csv')
